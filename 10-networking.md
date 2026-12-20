@@ -72,9 +72,39 @@ noise in the logs):
 Both pods show a non-zero share summing to the request count (observed 19 on piusb, 11
 on giga). Uneven is expected: kube-proxy balances statistically, not strict round robin.
 
+## Ingress (Traefik, host-based routing)
+
+Layer 7 on top of MetalLB. One VIP (.90, owned by Traefik) fronts many apps; Traefik
+reads the HTTP Host header and routes to the right ClusterIP service. An app behind
+ingress drops its own LoadBalancer VIP and goes back to ClusterIP.
+
+- Traefik is the k3s built-in ingress controller, exposed as a LoadBalancer on .90.
+- Ingress resources live in tofu/ingress.tf with ingressClassName traefik:
+  - apache.homelab.local -> apache (default ns). apache went from LoadBalancer back to
+    ClusterIP, freeing .91 to the pool.
+  - grafana.homelab.local -> kube-prometheus-stack-grafana (monitoring ns), port 80.
+- An Ingress must live in the SAME namespace as the Service it targets (the grafana
+  Ingress is in monitoring, not default).
+- DNS: hostnames resolve to .90 via /etc/hosts on the Mac:
+  echo "192.168.12.90 apache.homelab.local" | sudo tee -a /etc/hosts
+  A router static entry or a Pi-hole/CoreDNS record would make the names LAN-wide.
+
+Checks:
+
+   kubectl get ingress -A
+   curl -I http://grafana.homelab.local
+
+Both Ingresses show ADDRESS 192.168.12.90. A 302 to /login from the grafana curl is
+success (Grafana redirects unauthenticated requests). Adding another app is one Ingress
+block plus one hosts line, no new VIP.
+
+Host-based vs path-based: host routing (apache.homelab.local) needs no app config. Path
+routing (one host, a /grafana prefix) would need Grafana root_url and serve_from_sub_path
+set, so host-based is the simpler lab choice.
+
 ## Related
 
 - 03-architecture.md (nodes)
 - 09-storage.md (NAS storage layer)
 - 00-roadmap.md (networking brick)
-- Next brick: Traefik ingress on .90 for host-based routing.
+- Next brick: container registry and GitOps (see 00-roadmap.md).

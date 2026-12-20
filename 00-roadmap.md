@@ -52,7 +52,7 @@ list, not bolted on at the end.
    nfs-subdir provisioner, nfs-client default class, PVCs backing monitoring and apache
    (see 09). iSCSI via a CSI driver remains an optional later upgrade for block volumes.
 5. Observability (Prometheus and Grafana) — DONE (2026-12-20). Full kube-prometheus
-   stack, persisted on NAS storage. Still open: expose Grafana via ingress, and wire
+   stack, persisted on NAS storage. Still open: wire
    Alertmanager to the NetSolver push relay.
 6. Secrets — encryption at rest, external-secrets wired to the lab vault, nothing
    secret committed to Git.
@@ -64,9 +64,8 @@ list, not bolted on at the end.
 
 Networking (MetalLB) — DONE (2026-12-20). Not a numbered brick originally, but the
 foundation for the rest: L2 load balancing, pool .90-.99, real VIPs for apache and
-traefik, pod and node failover proven (see 10). The natural next networking step is
-Traefik ingress for host-based routing so apps share one VIP instead of spending one
-each.
+traefik, pod and node failover proven (see 10). Traefik ingress now routes apache and grafana by hostname on the single .90 VIP
+(see 10), so apps share one IP instead of spending one each.
 
 ## Security pillar (the differentiator)
 
@@ -105,7 +104,7 @@ threat-modeling actually bank into a sellable skill.
 
 ## Next session
 
-Traefik ingress on .90 for host-based routing (apache.homelab.local and friends) so
-apps share one VIP instead of one each, and expose Grafana through it. After that, the
-registry (step 2) and GitOps (step 3) bricks. Minor tidy still open: fold the imperative
-apache-content ConfigMap into tofu so the page content is version-controlled too.
+Container registry (step 2): a private registry for a real build, push, deploy
+loop, multi-arch via buildx. Then GitOps (step 3) to deploy from the HomeLab Git
+repo. Minor tidy still open: fold the imperative apache-content ConfigMap into tofu
+so the page content is version-controlled too.
