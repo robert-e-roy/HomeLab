@@ -14,36 +14,46 @@ the training ground and the portfolio.
 - Target engagement shape: an IaC-defined, GitOps-deployed, observable, hardened,
   self-hosted AI platform running real agents.
 
-## Where it stands (2026-12-17)
+## Where it stands (2026-12-20)
 
-- k3s cluster: server giga (.10), agents piusb (.11) and pirate (.12); Mac free (.13)
-  as inference host and monitor. All static-IP, below the DHCP pool.
-- Workload running: apache, a Deployment plus NodePort Service, multi-arch httpd
-  spread across amd64 (giga) and arm64 (Pi).
+- k3s cluster: server giga (.10), agents piusb (.11), pirate (.12), pinode (.14); Mac
+  free (.13) as inference host and ops workstation. All static-IP, below the DHCP pool.
+- IaC: cluster and workloads codified in OpenTofu (tofu/), repo under git and on GitHub.
+  Ansible owns node and OS config; tofu owns cluster resources (clean split).
+- Storage: Synology NFS with the nfs-subdir dynamic provisioner; nfs-client is the
+  default StorageClass, local-path kept as fast node-local scratch (see 09).
+- Observability: kube-prometheus-stack (Prometheus, Grafana, Alertmanager), all on
+  NAS-backed PVCs so metrics, dashboards and the Grafana password survive a rebuild.
+- Load balancing: MetalLB in L2 mode, pool .90-.99; traefik on .90, apache on .91.
+  k3s ServiceLB disabled (see 10).
+- Workload: apache, a Deployment plus LoadBalancer Service, multi-arch httpd spread
+  across amd64 (giga) and arm64 (Pis), content on a shared ReadWriteMany NAS volume
+  seeded from a ConfigMap. Pod and node failover both demonstrated.
+- Ollama inference on the Mac, models on an external volume, exposed in-cluster as
+  ollama.ai (see 08, 09).
 - Node-down alerting via node-watch on the Mac.
-- Ollama inference on the Mac.
 - Documented: 01 install log, 02 runbook, 03 architecture, 04 troubleshooting,
-  05 kubectl cheat sheet, 06 enterprise workloads, 07 pi netboot.
-- Pi 3 (pirate) now boots hybrid: SD kernel, root on the NAS over NFS (see 07).
+  05 kubectl cheat sheet, 06 enterprise workloads, 07 pi netboot, 08 ops workstation,
+  09 storage, 10 networking.
 
 ## Build roadmap (the right tools, in order)
 
 Each tool is both a skill rep and a portfolio line. Security is woven through the whole
 list, not bolted on at the end.
 
-1. IaC (OpenTofu) — codify the cluster and the manifests applied by hand. The
-   organizing spine everything else hangs on; start here. This also answers the parked
-   IaC-vs-K8s question: codify what is already built, then grow it under version
-   control.
+1. IaC (OpenTofu) — DONE (2026-12-20). Cluster and the hand-applied manifests codified
+   in tofu/, repo under version control. Answered the parked IaC-vs-K8s question:
+   codify what is already built, then grow it under version control.
 2. Registry — a private registry or Docker Hub, for a real build, push, deploy loop
    instead of importing image tarballs. Multi-arch via buildx.
 3. GitOps (Argo CD or Flux) — deploy from the HomeLab Git repo. The single clearest
    signal that a cluster is run as a real platform.
-4. Storage (Synology, iSCSI and NFS via a CSI driver) — PersistentVolumeClaims for
-   stateful workloads and for model and RAG data. Also underpins the Pi iSCSI boot
-   below, so plan them together.
-5. Observability (Prometheus and Grafana) — the full metrics stack on top of the
-   existing metrics-server. Home for the NetSolver monitor idea.
+4. Storage (Synology NFS and iSCSI) — DONE (2026-12-20) for NFS dynamic provisioning:
+   nfs-subdir provisioner, nfs-client default class, PVCs backing monitoring and apache
+   (see 09). iSCSI via a CSI driver remains an optional later upgrade for block volumes.
+5. Observability (Prometheus and Grafana) — DONE (2026-12-20). Full kube-prometheus
+   stack, persisted on NAS storage. Still open: expose Grafana via ingress, and wire
+   Alertmanager to the NetSolver push relay.
 6. Secrets — encryption at rest, external-secrets wired to the lab vault, nothing
    secret committed to Git.
 7. Security pillar — woven through the steps above, plus a dedicated workstream. See
@@ -51,6 +61,12 @@ list, not bolted on at the end.
 8. AI layer — in-cluster model serving or a gateway in front of the Mac Ollama, then
    deploy a Python agent (the dispatcher or the swarm controller) as a Deployment that
    calls it. The capstone that makes this an AI platform, not just a cluster.
+
+Networking (MetalLB) — DONE (2026-12-20). Not a numbered brick originally, but the
+foundation for the rest: L2 load balancing, pool .90-.99, real VIPs for apache and
+traefik, pod and node failover proven (see 10). The natural next networking step is
+Traefik ingress for host-based routing so apps share one VIP instead of spending one
+each.
 
 ## Security pillar (the differentiator)
 
@@ -89,5 +105,7 @@ threat-modeling actually bank into a sellable skill.
 
 ## Next session
 
-Start on IaC (OpenTofu): codify the cluster and the apache manifest, and bring the
-HomeLab repo under version control as the source of truth.
+Traefik ingress on .90 for host-based routing (apache.homelab.local and friends) so
+apps share one VIP instead of one each, and expose Grafana through it. After that, the
+registry (step 2) and GitOps (step 3) bricks. Minor tidy still open: fold the imperative
+apache-content ConfigMap into tofu so the page content is version-controlled too.
