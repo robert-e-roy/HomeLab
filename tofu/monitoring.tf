@@ -14,17 +14,53 @@ resource "helm_release" "kube_prometheus_stack" {
         nodeSelector = {
           "kubernetes.io/arch" = "amd64"
         }
+        storageSpec = {
+          volumeClaimTemplate = {
+            spec = {
+              storageClassName = "nfs-client"
+              accessModes      = ["ReadWriteOnce"]
+              resources = {
+                requests = {
+                  storage = "20Gi"
+                }
+              }
+            }
+          }
+        }
       }
     }
     grafana = {
       nodeSelector = {
         "kubernetes.io/arch" = "amd64"
       }
+      persistence = {
+        enabled          = true
+        type             = "pvc"
+        storageClassName = "nfs-client"
+        accessModes      = ["ReadWriteOnce"]
+        size             = "5Gi"
+      }
+      deploymentStrategy = {
+        type = "Recreate"
+      }
     }
     alertmanager = {
       alertmanagerSpec = {
         nodeSelector = {
           "kubernetes.io/arch" = "amd64"
+        }
+        storage = {
+          volumeClaimTemplate = {
+            spec = {
+              storageClassName = "nfs-client"
+              accessModes      = ["ReadWriteOnce"]
+              resources = {
+                requests = {
+                  storage = "2Gi"
+                }
+              }
+            }
+          }
         }
       }
     }
