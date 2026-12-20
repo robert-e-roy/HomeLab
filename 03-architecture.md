@@ -7,12 +7,14 @@ the rough edges).
 ## Overview
 
 A real private-AI stack built from four kinds of machine, all on 10GbE wired. The
-Mac Mini serves an open model and does nothing else; a small Linux box is the
-control plane and gateway; a pool of Raspberry Pis runs light, always-on work; and
+Mac Mini serves an open model and is also the ops workstation the stack is run from; a small Linux box is the
+control plane and gateway; a mix of Raspberry Pis (one Pi 5, two Pi 3s) runs light, always-on work; and
 a Synology NAS holds all state and backups. Kubernetes orchestrates everything
 except the model, which lives on the Mac and is called over the network as if it
 were a GPU node. It is the same architecture you would sell a client, in miniature,
 and every piece earns its keep by running something you actually use.
+
+See `stack-diagram.png` for the current topology at a glance.
 
 ## Organizing principle: infrastructure as code
 
@@ -30,15 +32,19 @@ encryption on. From the first workload onward, everything is an OpenTofu change.
 
 ## Nodes and roles
 
-| Node | Specs | Job | In Kubernetes? |
-| --- | --- | --- | --- |
-| Mac Mini | 32GB unified memory | Inference engine: serves one open model (Ollama or MLX) and nothing else | No, called over the network as a service |
-| Linux server | 4 cores, 16GB RAM | Control plane and API gateway; Python pipelines as jobs; vector store | Control-plane node |
-| Raspberry Pi 5 pool | 3 x Pi 5, 8GB each | Light, always-on work: ingestion, schedulers, dashboards, monitoring | Worker nodes, diskless |
-| Synology NAS | 5 disks, redundant array | All state and backups: block volumes, file shares, private registry, snapshots | No, storage backend |
+| Machine | Role | In Kubernetes? |
+| --- | --- | --- |
+| free (Mac Mini, .13) | Ops workstation and inference host: runs kubectl, OpenTofu, Ansible and node-watch, and serves one open model (Ollama or MLX) | No, outside the cluster |
+| giga (Linux, .10) | Control-plane and API gateway; amd64; Python pipelines as jobs; vector store | Control-plane node |
+| piusb (Pi 5, .11) | General arm64 worker; SD boot | Worker node |
+| pirate (Pi 3, .12) | Light, always-on arm64 worker; NFS-root (hybrid netboot) | Worker node |
+| pinode (Pi 3, .14) | Light, always-on arm64 worker; NFS-root (hybrid netboot) | Worker node |
+| Synology NAS (.155) | Storage backend: NFS roots for the Pi 3s, block and file volumes, private registry, snapshots | No, storage backend |
 
-The Mac stays outside the cluster as the one special node, the model host.
-Everything else is a pod the cluster can schedule, restart and move. With 10GbE
+free stays outside the cluster, wearing two hats: the ops workstation the stack is
+run from (kubectl, OpenTofu, Ansible, node-watch) and the inference host the cluster
+calls over the network. Do not call it a control node, that is giga's role.
+Everything in the cluster is a pod the scheduler can restart and move; with 10GbE
 wired, the Mac being separate is invisible in practice.
 
 ## Scheduling and node roles
@@ -47,7 +53,7 @@ wired, the Mac being separate is invisible in practice.
   runs workloads by default, unlike kubeadm which taints the control plane. giga is
   the strongest node and the only amd64 one, so it is the home for heavier and
   amd64-only workloads.
-- Two architecture classes: giga is amd64; piusb and pirate are arm64. Prefer
+- Two architecture classes: giga is amd64; piusb, pirate and pinode are arm64. Prefer
   multi-arch images so a pod can run anywhere. Pin by architecture only when an image
   is single-arch:
 
