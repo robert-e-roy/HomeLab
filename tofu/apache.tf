@@ -136,13 +136,12 @@ resource "kubernetes_service_v1" "apache" {
       app = "apache"
     }
 
-    type = "NodePort"
+    type = "LoadBalancer"
 
     port {
       name        = "http"
       port        = 80
       target_port = 80
-      node_port   = 30080
     }
   }
 }
