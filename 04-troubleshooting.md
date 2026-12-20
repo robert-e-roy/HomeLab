@@ -365,3 +365,33 @@ rm ~/.k3s-node-alert.state.
 
 Schedule it on the Mac with launchd rather than cron, launchd runs in the GUI session,
 which GUI notifications need.
+
+## Grafana admin password (distroless image, must live on a PVC)
+
+After moving kube-prometheus-stack onto NAS-backed storage, the Grafana admin login
+stopped working. Two things combined, both worth remembering.
+
+1. The password never persisted until Grafana had a PVC. With Grafana on an ephemeral
+   emptyDir, every pod restart re-seeded the admin user from the chart secret
+   kube-prometheus-stack-grafana, so any password set through the UI was wiped on the
+   next restart. The storage migration bounced the pod and reset it yet again. Only
+   once Grafana writes to a persistent volume (nfs-client) does a changed password
+   survive restarts and node rebuilds. Rule of thumb: if the Grafana password keeps
+   "forgetting" itself, the database is ephemeral.
+
+2. Resetting it from the CLI on a distroless image. The Grafana container has no shell
+   (sh: executable file not found in $PATH) and grafana-cli is not on PATH. The CLI is
+   now a subcommand of the main binary, so call it directly by full path, no shell:
+
+   kubectl -n monitoring exec -it deploy/kube-prometheus-stack-grafana -c grafana -- \
+     /usr/share/grafana/bin/grafana cli --homepath=/usr/share/grafana \
+     admin reset-admin-password "NEWPASS"
+
+   It prints Admin password changed successfully. Log in as admin with NEWPASS. Because
+   the database is on the PVC now, this one sticks.
+
+To read the chart-generated password instead of resetting (exact bytes, often contains
+non-printable characters, so pipe straight to the clipboard rather than retyping):
+
+   kubectl -n monitoring get secret kube-prometheus-stack-grafana \
+     -o jsonpath="{.data.admin-password}" | base64 -D | pbcopy
