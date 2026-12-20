@@ -1,0 +1,17 @@
+.DS_Store
+*.swp
+*.swo
+*~
+*.retry
+.vault_pass*
+*.tfstate
+*.tfstate.*
+.terraform/
+.tofu/
+*.tfvars
+kubeconfig*
+*.kubeconfig
+node-token*
+*.pem
+*.key
+.env

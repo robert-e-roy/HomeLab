@@ -1,0 +1,4 @@
+ansible_user: robroy
+kube_api_host: giga
+kubectl_cmd: k3s kubectl
+k3s_server_url: https://192.168.12.10:6443

@@ -1,0 +1,101 @@
+- name: Rolling OS patch across the k3s cluster
+  hosts: workers:control_plane
+  serial: 1
+  become: true
+  any_errors_fatal: true
+
+  tasks:
+    - name: Pin initramfs MODULES for this node type
+      lineinfile:
+        path: /etc/initramfs-tools/initramfs.conf
+        regexp: "^MODULES="
+        line: "MODULES={{ initramfs_modules }}"
+      when: initramfs_modules | length > 0
+
+    - name: Finish any interrupted package installs
+      command: dpkg --configure -a
+      register: dpkg_fix
+      changed_when: dpkg_fix.stdout | length > 0
+
+    - name: Full upgrade
+      apt:
+        update_cache: true
+        cache_valid_time: 3600
+        upgrade: full
+        autoremove: true
+      register: upgrade
+
+    - name: Check for leftover unconfigured kernel packages
+      shell: dpkg -l | grep linux-image | grep -v ^ii || true
+      register: broken
+      changed_when: false
+      failed_when: broken.stdout | length > 0
+
+    - name: Ensure rsync is present on netboot nodes
+      apt:
+        name: rsync
+        state: present
+      when: "'workers_netboot' in group_names"
+
+    - name: Mount SD boot partition on netboot nodes
+      shell: mkdir -p /mnt/sdboot && (mountpoint -q /mnt/sdboot || mount /dev/mmcblk0p1 /mnt/sdboot)
+      changed_when: false
+      when: "'workers_netboot' in group_names"
+
+    - name: Sync kernel and firmware to SD, keeping SD cmdline and config
+      command: rsync -rt --itemize-changes --exclude=cmdline.txt --exclude=config.txt --exclude=cmdline.sd.bak /boot/firmware/ /mnt/sdboot/
+      register: sdsync
+      changed_when: sdsync.stdout | length > 0
+      when: "'workers_netboot' in group_names"
+
+    - name: Unmount SD boot partition
+      command: umount /mnt/sdboot
+      changed_when: false
+      when: "'workers_netboot' in group_names"
+
+    - name: Find newest installed kernel
+      shell: ls /lib/modules | sort -V | tail -1
+      register: newest_kernel
+      changed_when: false
+
+    - name: Look for reboot flag
+      stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+
+    - name: Decide whether a reboot is needed
+      set_fact:
+        needs_reboot: "{{ reboot_flag.stat.exists or (newest_kernel.stdout != ansible_kernel) }}"
+
+    - name: Drain worker
+      command: "{{ kubectl_cmd }} drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s"
+      delegate_to: "{{ kube_api_host }}"
+      when: needs_reboot and inventory_hostname != kube_api_host
+
+    - name: Cordon control plane
+      command: "{{ kubectl_cmd }} cordon {{ inventory_hostname }}"
+      when: needs_reboot and inventory_hostname == kube_api_host
+
+    - name: Reboot
+      reboot:
+        reboot_timeout: 900
+      when: needs_reboot
+
+    - name: Wait for node Ready
+      command: "{{ kubectl_cmd }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=60s"
+      delegate_to: "{{ kube_api_host }}"
+      register: ready
+      retries: 20
+      delay: 15
+      until: ready.rc == 0
+      changed_when: false
+      when: needs_reboot
+
+    - name: Uncordon node
+      command: "{{ kubectl_cmd }} uncordon {{ inventory_hostname }}"
+      delegate_to: "{{ kube_api_host }}"
+      when: needs_reboot
+
+    - name: Report
+      debug:
+        msg: "{{ inventory_hostname }} upgraded={{ upgrade.changed }} rebooted={{ needs_reboot }} kernel={{ newest_kernel.stdout }}"

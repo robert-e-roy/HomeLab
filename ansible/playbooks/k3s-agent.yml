@@ -1,0 +1,95 @@
+- name: Read cluster version and join token from the control plane
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Get server k3s version
+      shell: k3s --version | head -1 | cut -d " " -f 3
+      register: server_version
+      changed_when: false
+
+    - name: Read node join token
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: node_token
+      no_log: true
+
+    - name: Save cluster facts
+      set_fact:
+        cluster_k3s_version: "{{ server_version.stdout }}"
+        cluster_token: "{{ node_token.content | b64decode | trim }}"
+      no_log: true
+
+- name: Install or pin k3s agents to the cluster version
+  hosts: workers
+  serial: 1
+  become: true
+  any_errors_fatal: true
+  vars:
+    cp: "{{ groups.control_plane[0] }}"
+    want_version: "{{ k3s_version | default(hostvars[groups.control_plane[0]].cluster_k3s_version) }}"
+  tasks:
+    - name: Get installed agent version
+      shell: k3s --version 2>/dev/null | head -1 | cut -d " " -f 3
+      register: agent_version
+      changed_when: false
+      failed_when: false
+
+    - name: Decide whether to install
+      set_fact:
+        needs_install: "{{ agent_version.stdout != want_version }}"
+
+    - name: Report plan
+      debug:
+        msg: "{{ inventory_hostname }} has {{ agent_version.stdout | default(\"none\", true) }}, cluster wants {{ want_version }}, install={{ needs_install }}"
+
+    - name: Check whether node is already in the cluster
+      command: "{{ kubectl_cmd }} get node {{ inventory_hostname }}"
+      delegate_to: "{{ cp }}"
+      register: in_cluster
+      changed_when: false
+      failed_when: false
+      when: needs_install
+
+    - name: Drain existing node
+      command: "{{ kubectl_cmd }} drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s"
+      delegate_to: "{{ cp }}"
+      when: needs_install and in_cluster.rc == 0
+
+    - name: Download k3s installer
+      get_url:
+        url: https://get.k3s.io
+        dest: /tmp/k3s-install.sh
+        mode: "0755"
+        force: true
+      when: needs_install
+
+    - name: Run k3s installer as agent
+      command: sh /tmp/k3s-install.sh
+      environment:
+        K3S_URL: "{{ k3s_server_url }}"
+        K3S_TOKEN: "{{ hostvars[cp].cluster_token }}"
+        INSTALL_K3S_VERSION: "{{ want_version }}"
+      no_log: true
+      when: needs_install
+
+    - name: Wait for node Ready
+      command: "{{ kubectl_cmd }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=60s"
+      delegate_to: "{{ cp }}"
+      register: ready
+      retries: 20
+      delay: 15
+      until: ready.rc == 0
+      changed_when: false
+      when: needs_install
+
+    - name: Label as worker
+      command: "{{ kubectl_cmd }} label node {{ inventory_hostname }} node-role.kubernetes.io/worker=worker --overwrite"
+      delegate_to: "{{ cp }}"
+      changed_when: false
+      when: needs_install
+
+    - name: Uncordon node
+      command: "{{ kubectl_cmd }} uncordon {{ inventory_hostname }}"
+      delegate_to: "{{ cp }}"
+      when: needs_install

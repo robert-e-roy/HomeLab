@@ -1,0 +1,12 @@
+- name: Check reachability and facts
+  hosts: k3s
+  gather_facts: true
+  tasks:
+    - name: Show OS, kernel and root filesystem
+      debug:
+        msg: "{{ ansible_distribution }} {{ ansible_distribution_version }} | {{ ansible_kernel }} | root={{ (ansible_mounts | selectattr('mount','equalto','/') | first).fstype }}"
+
+    - name: Check sudo works
+      command: whoami
+      become: true
+      changed_when: false
