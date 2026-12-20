@@ -136,7 +136,7 @@ resource "kubernetes_service_v1" "apache" {
       app = "apache"
     }
 
-    type = "LoadBalancer"
+    type = "ClusterIP"
 
     port {
       name        = "http"
