@@ -1,3 +1,21 @@
+resource "kubernetes_persistent_volume_claim_v1" "apache_content" {
+  metadata {
+    name      = "apache-content-pvc"
+    namespace = "default"
+  }
+
+  spec {
+    access_modes       = ["ReadWriteMany"]
+    storage_class_name = "nfs-client"
+
+    resources {
+      requests = {
+        storage = "1Gi"
+      }
+    }
+  }
+}
+
 resource "kubernetes_deployment_v1" "apache" {
   metadata {
     name      = "apache"
@@ -24,6 +42,22 @@ resource "kubernetes_deployment_v1" "apache" {
       }
 
       spec {
+        init_container {
+          name    = "seed-content"
+          image   = "busybox:1.36"
+          command = ["sh", "-c", "[ -f /htdocs/index.html ] || cp -rL /seed/. /htdocs/"]
+
+          volume_mount {
+            name       = "content"
+            mount_path = "/htdocs"
+          }
+
+          volume_mount {
+            name       = "content-seed"
+            mount_path = "/seed"
+          }
+        }
+
         container {
           name  = "httpd"
           image = "httpd:2.4"
@@ -69,6 +103,14 @@ resource "kubernetes_deployment_v1" "apache" {
 
         volume {
           name = "content"
+
+          persistent_volume_claim {
+            claim_name = kubernetes_persistent_volume_claim_v1.apache_content.metadata[0].name
+          }
+        }
+
+        volume {
+          name = "content-seed"
 
           config_map {
             name         = "apache-content"
