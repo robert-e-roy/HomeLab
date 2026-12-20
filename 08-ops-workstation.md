@@ -43,7 +43,22 @@ Cloud:
 
 ## Inference and AI toolchain (the inference-host role)
 
-- ollama — serves the local open model the cluster calls over the network
+- Ollama — the menu-bar app (not brew), network-exposed via its setting so it binds
+  0.0.0.0:11434 and survives reboot. Serves the local open model that the cluster
+  reaches through the ollama.ai service (tofu/ollama.tf). The brew ollama formula was
+  removed to avoid a port 11434 conflict; the app provides the CLI at
+  /usr/local/bin/ollama. In-cluster callers use http://ollama.ai:11434, callers on the
+  Mac or the LAN use http://192.168.12.13:11434.
+- Ollama model storage lives on the external volume at
+  /Volumes/AIStorage/ollama/models, reached through the ~/.ollama symlink
+  (~/.ollama -> /Volumes/AIStorage/ollama). The app Settings -> Model location
+  MUST point at the models subdir, not its parent. If it points at ~/.ollama
+  (or /Volumes/AIStorage/ollama), the server looks for manifests/ and blobs/ one
+  level too high, logs total blobs: 0, and ollama ls shows nothing even though the
+  data is intact. Fix: set Model location to /Volumes/AIStorage/ollama/models in
+  the app (durable across reboot; launchctl setenv OLLAMA_MODELS is wiped on
+  reboot). After any model-path change, fully quit and relaunch the app so the
+  running server picks up the new path.
 - olleh (mattt/tap) — Ollama helper
 - hf — Hugging Face CLI (pull models)
 - aider — AI pair-programming CLI
