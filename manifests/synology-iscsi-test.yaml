@@ -1,0 +1,41 @@
+# iSCSI storage smoke test — synology-iscsi StorageClass (native synology-csi driver).
+# Proves the block tier end to end: the PVC binds, a LUN + target appear in SAN Manager,
+# the node formats the LUN ext4 and the pod writes test.txt (contents: syno-iscsi-ok).
+# Re-run after any storage or driver change:
+#   kubectl apply -f manifests/synology-iscsi-test.yaml
+#   kubectl get pvc syno-iscsi-test-pvc -w        # wait for Bound
+#   kubectl exec syno-iscsi-test -- cat /data/test.txt
+#   kubectl delete -f manifests/synology-iscsi-test.yaml   # reclaims the LUN
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: syno-iscsi-test-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: synology-iscsi
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: syno-iscsi-test
+  namespace: default
+spec:
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  containers:
+    - name: app
+      image: busybox
+      command: ["sh","-c","echo syno-iscsi-ok > /data/test.txt && cat /data/test.txt && sleep 3600"]
+      volumeMounts:
+        - name: vol
+          mountPath: /data
+  volumes:
+    - name: vol
+      persistentVolumeClaim:
+        claimName: syno-iscsi-test-pvc

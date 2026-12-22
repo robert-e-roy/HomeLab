@@ -14,14 +14,16 @@ the training ground and the portfolio.
 - Target engagement shape: an IaC-defined, GitOps-deployed, observable, hardened,
   self-hosted AI platform running real agents.
 
-## Where it stands (2026-12-20)
+## Where it stands (2026-12-22)
 
 - k3s cluster: server giga (.10), agents piusb (.11), pirate (.12), pinode (.14); Mac
   free (.13) as inference host and ops workstation. All static-IP, below the DHCP pool.
 - IaC: cluster and workloads codified in OpenTofu (tofu/), repo under git and on GitHub.
   Ansible owns node and OS config; tofu owns cluster resources (clean split).
-- Storage: Synology NFS with the nfs-subdir dynamic provisioner; nfs-client is the
-  default StorageClass, local-path kept as fast node-local scratch (see 09).
+- Storage: two NAS-backed tiers, both dynamically provisioned — NFS (nfs-client, the
+  default) for shared files, and iSCSI block (synology-iscsi) via the native Synology
+  CSI driver for the single-writer block devices databases need; local-path kept as
+  fast node-local scratch (see 09).
 - Observability: kube-prometheus-stack (Prometheus, Grafana, Alertmanager), all on
   NAS-backed PVCs so metrics, dashboards and the Grafana password survive a rebuild.
 - Load balancing: MetalLB in L2 mode, pool .90-.99; traefik on .90, apache on .91.
@@ -48,9 +50,11 @@ list, not bolted on at the end.
    instead of importing image tarballs. Multi-arch via buildx.
 3. GitOps (Argo CD or Flux) — deploy from the HomeLab Git repo. The single clearest
    signal that a cluster is run as a real platform.
-4. Storage (Synology NFS and iSCSI) — DONE (2026-12-20) for NFS dynamic provisioning:
-   nfs-subdir provisioner, nfs-client default class, PVCs backing monitoring and apache
-   (see 09). iSCSI via a CSI driver remains an optional later upgrade for block volumes.
+4. Storage (Synology NFS and iSCSI) — DONE. NFS dynamic provisioning (2026-12-20):
+   nfs-subdir provisioner, nfs-client default class, PVCs backing monitoring and apache.
+   iSCSI block (2026-12-22): native synology-csi v1.3.1 driver, synology-iscsi class, a
+   LUN provisioned, formatted ext4 and mounted into a pod end to end — the block tier
+   for the database brick (see 09).
 5. Observability (Prometheus and Grafana) — DONE (2026-12-20). Full kube-prometheus
    stack, persisted on NAS storage. Still open: wire
    Alertmanager to the NetSolver push relay.
@@ -102,9 +106,58 @@ threat-modeling actually bank into a sellable skill.
   - Synergy: the NFS-root sits on the same Synology that serves the storage pillar
     (step 4 above).
 
+## Queued bricks (added 2026-12-20)
+
+- iSCSI block storage — DONE (2026-12-22). The block tier under the database brick: a
+  pod gets a raw block device (shows as /dev/sdX, ext4, one writer at a time) instead of
+  shared NFS, which databases need. Came in as a second StorageClass (synology-iscsi)
+  alongside nfs-client, same dynamic provisioning. Landed on the native synology-csi
+  v1.3.1 driver after the community democratic-csi driver proved unable to create iSCSI
+  targets on DSM 7.4; full driver choice, install and gotchas in 09. Unblocks
+  CloudNativePG.
+- Replicated database: Postgres primary + replica via the CloudNativePG operator.
+  Exercises StatefulSets, PVCs, and automated failover/promotion, and completes the
+  ecommerce reference architecture (the read-replica rung of the scaling ladder in
+  06-enterprise-workloads.md).
+- GPU inference platform: replace Ollama with vLLM (or TGI) on a GPU node for real
+  continuous batching; add a LiteLLM gateway presenting one OpenAI-compatible API over
+  local and cloud models; autoscale replicas on GPU and queue-depth metrics; surface
+  TTFT and tokens/sec in Grafana. Refines the step-8 AI layer into a real inference
+  platform.
+
+- AI governance layer (the private-AI safety controls — the fastest-growing slice of
+  AI budgets, climbing toward 8-12 percent in 2026). The platform underneath is already
+  built (self-hosted, secrets gate, private in-cluster inference path), so these are the
+  controls that bolt on top of it:
+  - Auth on the inference endpoint: require a credential to call Ollama/vLLM; today
+    anything on the LAN can hit it unauthenticated.
+  - Audit trail: log each prompt and response (who or what asked, what was asked, what
+    came back) for review and governance.
+  - Guardrail gateway: a layer in front of the model defending against prompt injection
+    and data leakage.
+
+- Patching and updates, with a validation gate (never patch unvalidated) — split the
+  same way as everything else:
+  - OS (Ansible): unattended nightly security updates; a rolling playbook that drains
+    a node, patches, reboots, waits for healthy, then moves to the next (Kured can
+    drive the reboots). Snapshot the Pi NFS-root on the NAS before patching for a
+    known-good rollback.
+  - k3s: the system-upgrade-controller for cluster version upgrades (also clears the
+    pinode version skew).
+  - Apps (after GitOps): Renovate opens a PR on each new chart or image version;
+    merging rolls it out.
+  - Validation (required): canary first — patch pinode alone, then a smoke test (pods
+    return, Apache answers, the cluster still reaches Ollama, no new Prometheus
+    alerts); only on pass does the rollout continue, otherwise it stops and alerts.
+    Apps land in a staging namespace and must pass health checks before promotion;
+    GitOps revert is the rollback.
+
 ## Next session
 
-Container registry (step 2): a private registry for a real build, push, deploy
-loop, multi-arch via buildx. Then GitOps (step 3) to deploy from the HomeLab Git
-repo. Minor tidy still open: fold the imperative apache-content ConfigMap into tofu
-so the page content is version-controlled too.
+CloudNativePG (the database brick): Postgres primary + replica via the operator, PVCs
+on the new synology-iscsi block tier — StatefulSets, automated failover and promotion,
+and the read-replica rung of the ecommerce reference architecture (see 06). Registry
+(step 2) and GitOps (step 3) stay queued after it. Minor tidy still open: fold the
+imperative apache-content ConfigMap into tofu so the page content is version-controlled
+too, and delete the bare synology-iscsi-storage class the driver script created (the
+real one is tofu-managed, see 09).

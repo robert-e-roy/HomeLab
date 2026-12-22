@@ -23,41 +23,20 @@ resource "helm_release" "nfs_subdir_provisioner" {
   })]
 }
 
-resource "helm_release" "democratic_csi_iscsi" {
-  name             = "democratic-csi-iscsi"
-  repository       = "https://democratic-csi.github.io/charts/"
-  chart            = "democratic-csi"
-  version          = "0.15.1"
-  namespace        = "storage"
-  create_namespace = true
-  timeout          = 600
+resource "kubernetes_storage_class_v1" "synology_iscsi" {
+  metadata {
+    name = "synology-iscsi"
+  }
 
-  values = [yamlencode({
-    csiDriver = {
-      name = "org.democratic-csi.synology-iscsi"
-    }
-    storageClasses = [{
-      name                 = "synology-iscsi"
-      defaultClass         = false
-      reclaimPolicy        = "Delete"
-      volumeBindingMode    = "Immediate"
-      allowVolumeExpansion = true
-      parameters = {
-        fsType = "ext4"
-      }
-    }]
-    driver = {
-      existingConfigSecret = "democratic-csi-iscsi-config"
-      config = {
-        driver = "synology-iscsi"
-      }
-    }
-    controller = {
-      nodeSelector = {
-        "kubernetes.io/arch" = "amd64"
-      }
-    }
-  })]
+  storage_provisioner    = "csi.san.synology.com"
+  reclaim_policy         = "Delete"
+  allow_volume_expansion = true
+  volume_binding_mode    = "Immediate"
 
-  depends_on = [helm_release.nfs_subdir_provisioner]
+  parameters = {
+    dsm      = "192.168.12.155"
+    location = "/volume1"
+    fsType   = "ext4"
+    protocol = "iscsi"
+  }
 }

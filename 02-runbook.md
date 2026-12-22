@@ -137,7 +137,11 @@ source of truth is the password manager (the Synology k8s-csi user). This sectio
 documents the structure so the Secret can be rebuilt from scratch; the password itself
 is filled in from the password manager, never written here.
 
-Template (BLUN is a DSM thin-provisioned block LUN):
+Template (BLUN is a DSM thin-provisioned block LUN). Always quote the password:
+DSM passwords often contain special characters (: # @ ! % and so on) that unquoted
+YAML misparses, which surfaces as DSM auth error 400 (no such account or incorrect
+password) even when the credential is correct. Use single quotes instead if the
+password itself contains a double-quote or backslash.
 
     driver: synology-iscsi
     httpConnection:
@@ -145,7 +149,7 @@ Template (BLUN is a DSM thin-provisioned block LUN):
       host: 192.168.12.155
       port: 5000
       username: k8s-csi
-      password: REDACTED
+      password: "REDACTED"
       allowInsecure: true
       serialize: true
     synology:
