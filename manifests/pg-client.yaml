@@ -1,0 +1,36 @@
+# psql client for the "pg" cluster. Apply AFTER the cluster is Running (needs the
+# pg-app secret to exist). Connection env is wired from that secret, so inside the
+# pod psql connects with no arguments:
+#   kubectl -n databases exec -it deploy/psql-client -- psql
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: psql-client
+  namespace: databases
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-client
+  template:
+    metadata:
+      labels:
+        app: psql-client
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: psql
+          image: postgres:17-alpine
+          command: ["sleep", "infinity"]
+          env:
+            - name: PGHOST
+              valueFrom: { secretKeyRef: { name: pg-app, key: host } }
+            - name: PGPORT
+              valueFrom: { secretKeyRef: { name: pg-app, key: port } }
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: pg-app, key: username } }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: pg-app, key: password } }
+            - name: PGDATABASE
+              valueFrom: { secretKeyRef: { name: pg-app, key: dbname } }

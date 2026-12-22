@@ -1,0 +1,29 @@
+# CloudNativePG cluster "pg" - PHASE 1: single instance on the synology-iscsi block tier.
+# Prereq: the operator must be running (tofu/cloudnativepg.tf -> tofu apply).
+# Pinned to giga (amd64); the 1GB Pis cannot run Postgres.
+# The operator auto-creates:
+#   service pg-rw (read-write), pg-ro, pg-r
+#   secret  pg-app (app user/password/host/port/dbname/uri) and pg-superuser
+# Replication is PHASE 2: raise spec.instances to 2+ (see 00-roadmap.md).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: databases
+spec:
+  instances: 1
+  affinity:
+    nodeSelector:
+      kubernetes.io/arch: amd64
+  storage:
+    storageClass: synology-iscsi
+    size: 5Gi
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
