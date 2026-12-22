@@ -1,0 +1,39 @@
+- name: Install and enable the iSCSI initiator on all cluster nodes
+  hosts: k3s
+  become: true
+
+  tasks:
+    - name: Install open-iscsi
+      apt:
+        name: open-iscsi
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Ensure iscsid is enabled and running
+      systemd:
+        name: iscsid
+        enabled: true
+        state: started
+
+    - name: Ensure the iscsi_tcp kernel module loads at boot
+      copy:
+        dest: /etc/modules-load.d/iscsi.conf
+        content: "iscsi_tcp\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Load iscsi_tcp now
+      modprobe:
+        name: iscsi_tcp
+        state: present
+
+    - name: Read this node initiator IQN
+      command: cat /etc/iscsi/initiatorname.iscsi
+      register: iqn
+      changed_when: false
+
+    - name: Report initiator name
+      debug:
+        msg: "{{ inventory_hostname }}: {{ iqn.stdout_lines | select('match', '^InitiatorName=') | list | first }}"

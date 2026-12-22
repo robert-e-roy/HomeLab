@@ -127,3 +127,54 @@ Verify: a deliberately vulnerable image is blocked before it deploys.
 3. Practice a full cluster upgrade and a rollback end to end.
 
 Verify: restore a snapshot into an isolated namespace and confirm the data.
+
+## Operational reference — democratic-csi iSCSI driver secret
+
+The iSCSI driver (democratic-csi, see tofu/storage.tf) reads its DSM connection from a
+hand-created Secret: democratic-csi-iscsi-config in the storage namespace, key
+driver-config-file.yaml. The password is deliberately NOT in Git, tofu, or state. Its
+source of truth is the password manager (the Synology k8s-csi user). This section
+documents the structure so the Secret can be rebuilt from scratch; the password itself
+is filled in from the password manager, never written here.
+
+Template (BLUN is a DSM thin-provisioned block LUN):
+
+    driver: synology-iscsi
+    httpConnection:
+      protocol: http
+      host: 192.168.12.155
+      port: 5000
+      username: k8s-csi
+      password: REDACTED
+      allowInsecure: true
+      serialize: true
+    synology:
+      volume: /volume1
+    iscsi:
+      targetPortal: "192.168.12.155:3260"
+      baseiqn: "iqn.2000-01.com.synology:k8s."
+      lunTemplate:
+        type: "BLUN"
+
+Create or rebuild the Secret. Edit /tmp/driver-config.yaml in an editor (keeps the
+password out of shell history), paste the template with the real password, then:
+
+    kubectl -n storage create secret generic democratic-csi-iscsi-config --from-file=driver-config-file.yaml=/tmp/driver-config.yaml
+    rm -f /tmp/driver-config.yaml
+
+Rotate the password. Change it on the DSM k8s-csi user first, then re-apply the Secret in
+place and restart the driver so it re-reads the file (the driver reads config only at
+startup):
+
+    kubectl -n storage create secret generic democratic-csi-iscsi-config --from-file=driver-config-file.yaml=/tmp/driver-config.yaml --dry-run=client -o yaml | kubectl apply -f -
+    rm -f /tmp/driver-config.yaml
+    kubectl -n storage rollout restart deploy,daemonset -l app.kubernetes.io/instance=democratic-csi-iscsi
+
+Recover the current config from the live cluster (works only while the cluster exists, so
+it is a convenience, not a DR backup):
+
+    kubectl -n storage get secret democratic-csi-iscsi-config -o jsonpath="{.data.driver-config-file\.yaml}" | base64 -d
+
+DR note: in a cluster rebuild the Secret dies with etcd. The recoverable pair is this
+template plus the password in the password manager. The future SOPS/Vault brick makes an
+encrypted secret committed to Git the source of truth and closes this gap.
