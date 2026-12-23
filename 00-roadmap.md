@@ -119,6 +119,13 @@ threat-modeling actually bank into a sellable skill.
   Exercises StatefulSets, PVCs, and automated failover/promotion, and completes the
   ecommerce reference architecture (the read-replica rung of the scaling ladder in
   06-enterprise-workloads.md).
+- Redis (config ready, not deployed): manifests/redis/redis.yaml — a DaemonSet
+  running one independent redis per node, validated multi-arch on giga (amd64) and all
+  three Pis (arm64), then torn down. Kept as a reusable base. For real shared use, swap
+  the DaemonSet for a single instance (Deployment, replicas 1) behind a MetalLB
+  LoadBalancer VIP, with requirepass from a Secret — an unauthenticated Redis on a
+  routable LAN IP is a soft target. MongoDB was ruled out for the Pis: 5.0+ needs
+  ARMv8.2-A, so it runs only on the Pi 5 (Cortex-A76), never the ARMv8.0-A Pi 3Bs.
 - GPU inference platform: replace Ollama with vLLM (or TGI) on a GPU node for real
   continuous batching; add a LiteLLM gateway presenting one OpenAI-compatible API over
   local and cloud models; autoscale replicas on GPU and queue-depth metrics; surface

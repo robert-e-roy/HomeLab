@@ -1,0 +1,91 @@
+# Redis on every node - DaemonSet smoke test / reusable base config.
+# One independent redis per node; proves the multi-arch image runs on giga (amd64)
+# and all three Pis (arm64). Ephemeral (emptyDir), no auth, memory-capped for the
+# 1GB Pi 3Bs. Apply to validate, then delete - the file stays in the repo.
+#   kubectl apply -f manifests/redis/redis.yaml
+#   kubectl -n redis get pods -o wide        # expect 1 pod per node, all Ready
+#   kubectl -n redis exec ds/redis -- redis-cli ping   # PONG
+#   kubectl delete -f manifests/redis/redis.yaml       # tears it all down
+# For real use later: add requirepass via a Secret, and a PVC (nfs-client for
+# shared, synology-iscsi for a single durable instance) instead of emptyDir.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: redis
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: redis
+data:
+  redis.conf: |
+    bind 0.0.0.0
+    protected-mode no
+    port 6379
+    maxmemory 100mb
+    maxmemory-policy allkeys-lru
+    appendonly no
+    save ""
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: redis
+  namespace: redis
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          command: ["redis-server", "/etc/redis/redis.conf"]
+          ports:
+            - containerPort: 6379
+              name: redis
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: redis-config
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+      name: redis
