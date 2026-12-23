@@ -138,6 +138,15 @@ threat-modeling actually bank into a sellable skill.
   + manifests/mariadb/mariadb-galera.yaml. Why 3 not 4: even-node Galera buys no extra
   fault tolerance and raises split-brain risk. Pi-node prereq: open-iscsi via
   ansible/playbooks/iscsi.yml so its block PVC can mount.
+  - Integration example — WordPress (manifests/wordpress/wordpress.yaml) runs the
+    whole stack end to end: pod on giga, database on mariadb-galera via the primary
+    service (single writer, to avoid multi-primary write conflicts), files on
+    nfs-client, reached through Traefik ingress at wordpress.homelab.local on the .90
+    VIP. The database, user and grant are created declaratively with the operator
+    Database/User/Grant CRs. The wordpress-db Secret is made out-of-band (kubectl
+    create secret, kept out of git), so a rebuild runs that step first — recipe in
+    the manifest header. Proves the storage, database and networking bricks compose
+    into a working app.
 - GPU inference platform: replace Ollama with vLLM (or TGI) on a GPU node for real
   continuous batching; add a LiteLLM gateway presenting one OpenAI-compatible API over
   local and cloud models; autoscale replicas on GPU and queue-depth metrics; surface

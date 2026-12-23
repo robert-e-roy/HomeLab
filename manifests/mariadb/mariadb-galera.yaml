@@ -38,6 +38,12 @@ spec:
     storageClassName: synology-iscsi
   galera:
     enabled: true
+  metrics:
+    enabled: true
+    exporter:
+      image: prom/mysqld-exporter:v0.15.1
+    serviceMonitor:
+      prometheusRelease: kube-prometheus-stack
   myCnf: |
     [mariadb]
     innodb_buffer_pool_size=128M

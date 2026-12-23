@@ -1,0 +1,168 @@
+# WordPress on giga, backed by the mariadb-galera cluster, fronted by Traefik ingress.
+# Lives in the databases namespace so the pod can read the operator-generated DB-user
+# Secret (secrets are namespaced); the Ingress must also sit here, with its Service.
+# DB traffic points at the PRIMARY Galera service (single writer) - WordPress is not
+# built for multi-primary concurrent writes, so hitting one node avoids Galera
+# write-conflict certification errors. WordPress files live on nfs-client (RWX), like
+# apache; the database is on the synology-iscsi block tier via Galera.
+# Prereq: mariadb-galera healthy (operator creates services mariadb-galera-primary etc).
+# DB-user password is a Secret you create out-of-band (never in git):
+#   kubectl -n databases create secret generic wordpress-db \
+#     --from-literal=password="$(openssl rand -base64 18 | tr -d '/+=')"
+# Apply:
+#   kubectl apply --dry-run=server -f manifests/wordpress/wordpress.yaml   # validate first
+#   kubectl apply -f manifests/wordpress/wordpress.yaml
+#   kubectl -n databases get database,user,grant wordpress
+#   kubectl -n databases rollout status deploy/wordpress
+#   echo "192.168.12.90 wordpress.homelab.local" | sudo tee -a /etc/hosts   # on the Mac
+#   open http://wordpress.homelab.local    # WordPress install wizard
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: wordpress
+  namespace: databases
+spec:
+  mariaDbRef:
+    name: mariadb-galera
+  characterSet: utf8mb4
+  collate: utf8mb4_unicode_ci
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: wordpress
+  namespace: databases
+spec:
+  mariaDbRef:
+    name: mariadb-galera
+  passwordSecretKeyRef:
+    name: wordpress-db
+    key: password
+  maxUserConnections: 20
+  host: "%"
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: wordpress
+  namespace: databases
+spec:
+  mariaDbRef:
+    name: mariadb-galera
+  privileges:
+    - "ALL PRIVILEGES"
+  database: "wordpress"
+  table: "*"
+  username: wordpress
+  host: "%"
+  grantOption: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wordpress-content
+  namespace: databases
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  namespace: databases
+  labels:
+    app: wordpress
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wordpress
+  template:
+    metadata:
+      labels:
+        app: wordpress
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: giga
+      containers:
+        - name: wordpress
+          image: wordpress:php8.3-apache
+          ports:
+            - containerPort: 80
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: mariadb-galera-primary
+            - name: WORDPRESS_DB_NAME
+              value: wordpress
+            - name: WORDPRESS_DB_USER
+              value: wordpress
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-db
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: content
+              mountPath: /var/www/html
+      volumes:
+        - name: content
+          persistentVolumeClaim:
+            claimName: wordpress-content
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wordpress
+  namespace: databases
+  labels:
+    app: wordpress
+spec:
+  selector:
+    app: wordpress
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wordpress
+  namespace: databases
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: wordpress.homelab.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wordpress
+                port:
+                  number: 80
