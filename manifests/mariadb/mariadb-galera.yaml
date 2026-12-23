@@ -1,0 +1,64 @@
+# MariaDB Galera - 3-node synchronous multi-primary cluster.
+# Prereqs:
+#   - mariadb-operator running (tofu/mariadb-operator.tf -> tofu apply)
+#   - open-iscsi present on the Pi node (pinode) so its synology-iscsi PVC can
+#     mount: cd ansible && ansible-playbook playbooks/iscsi.yml
+# Shape (see 00-roadmap.md): 3 nodes for quorum (odd); giga (16G) + piusb (8G) are
+# the solid pair, pinode (1G Pi 3B) is the deliberate weak link to chaos-test. All
+# three pods share one spec, so memory is tuned to fit the Pi; the big boxes idle.
+# Storage is synology-iscsi (block, one writer per pod - the right tier for a DB).
+# Root password is generated into a Secret, never in git.
+# Validate (synchronous: a write on one node is instantly on the others):
+#   kubectl -n databases get mariadb mariadb-galera -w        # until READY/Galera ready
+#   kubectl -n databases get pods -o wide                     # one pod per node
+#   PW=$(kubectl -n databases get secret mariadb-galera-root -o jsonpath='{.data.password}' | base64 -d)
+#   kubectl -n databases exec mariadb-galera-0 -- sh -c "MYSQL_PWD=$PW mariadb -uroot -e \"create database demo; create table demo.t(id int); insert into demo.t values (1);\""
+#   kubectl -n databases exec mariadb-galera-1 -- sh -c "MYSQL_PWD=$PW mariadb -uroot -e \"select * from demo.t;\""   # sees the row
+# Chaos / quorum test:
+#   kubectl -n databases delete pod mariadb-galera-2          # the pinode member
+#   # cluster stays writable at 2/3; operator rebuilds the pod and SST re-syncs it
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: mariadb-galera
+  namespace: databases
+spec:
+  rootPasswordSecretKeyRef:
+    name: mariadb-galera-root
+    key: password
+    generate: true
+  replicas: 3
+  storage:
+    size: 2Gi
+    storageClassName: synology-iscsi
+  galera:
+    enabled: true
+  myCnf: |
+    [mariadb]
+    innodb_buffer_pool_size=128M
+    innodb_log_file_size=64M
+    max_connections=50
+    bind-address=0.0.0.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 640Mi
+  affinity:
+    antiAffinityEnabled: true
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - giga
+                  - piusb
+                  - pinode

@@ -126,6 +126,18 @@ threat-modeling actually bank into a sellable skill.
   LoadBalancer VIP, with requirepass from a Secret — an unauthenticated Redis on a
   routable LAN IP is a soft target. MongoDB was ruled out for the Pis: 5.0+ needs
   ARMv8.2-A, so it runs only on the Pi 5 (Cortex-A76), never the ARMv8.0-A Pi 3Bs.
+- MariaDB Galera — DONE (2026-12-23). 3-node synchronous multi-primary via the
+  mariadb-operator (26.10.2) — same operator pattern as CloudNativePG but a different
+  engine and a different replication model: synchronous multi-primary, every node
+  writable, vs the Postgres async replica. Nodes giga (16G) + piusb (8G) + pinode (1G
+  Pi 3B) for odd quorum; data on synology-iscsi PVCs; memory tuned to fit the 1G Pi
+  (shared pod spec, so the big boxes just idle under the cap). Validated: a write on
+  one node was instantly readable on the arm64 Pi member, and a chaos test (delete the
+  pinode pod) held quorum at 2/3 with writes continuing, then the member auto-rejoined
+  via IST (PVC persists, so incremental not full SST). Config: tofu/mariadb-operator.tf
+  + manifests/mariadb/mariadb-galera.yaml. Why 3 not 4: even-node Galera buys no extra
+  fault tolerance and raises split-brain risk. Pi-node prereq: open-iscsi via
+  ansible/playbooks/iscsi.yml so its block PVC can mount.
 - GPU inference platform: replace Ollama with vLLM (or TGI) on a GPU node for real
   continuous batching; add a LiteLLM gateway presenting one OpenAI-compatible API over
   local and cloud models; autoscale replicas on GPU and queue-depth metrics; surface
