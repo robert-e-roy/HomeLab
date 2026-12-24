@@ -36,5 +36,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: |
-          files=$(find . -maxdepth 2 -name '*.sh')
-          if [ -n "$files" ]; then shellcheck -S error $files; else echo "no scripts"; fi
+          files=$(for f in $(find . -maxdepth 2 -name '*.sh' -not -path './.git/*'); do
+            head -1 "$f" | grep -qiE 'zsh' || echo "$f"
+          done)
+          if [ -n "$files" ]; then shellcheck -S error $files; else echo "no shell scripts to check"; fi
