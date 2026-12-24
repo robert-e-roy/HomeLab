@@ -28,7 +28,8 @@ data:
         print("could not reach Prometheus at", PROM, "-", e)
         raise SystemExit(0)
 
-    firing = [a for a in alerts if a.get("state") == "firing"]
+    SKIP = {"Watchdog", "InfoInhibitor"}
+    firing = [a for a in alerts if a.get("state") == "firing" and a.get("labels", {}).get("alertname") not in SKIP and a.get("labels", {}).get("severity") not in ("none", "info")]
     if not firing:
         print("No firing alerts. Cluster looks quiet.")
         raise SystemExit(0)

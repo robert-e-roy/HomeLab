@@ -199,6 +199,15 @@ threat-modeling actually bank into a sellable skill.
   "who is allowed to call what" half of the governance layer (auth on the inference
   endpoint, audit trail, guardrails), made real. Converge on the standard (FIDO2/
   WebAuthn, OAuth/OIDC); keep the implementation yours.
+- AI agents on local inference — DONE (2026-12-24), first agents. Two workloads run
+  in-cluster against the free.local Ollama via the ollama.ai service (namespace ai):
+  ask-agent (a stdlib HTTP agent behind Traefik at ask.homelab.local) and
+  alert-summarizer (a CronJob that digests Prometheus firing alerts through the model).
+  Both ride the stock python image with code in a ConfigMap, so no registry yet —
+  rebake as signed images once the registry and GitOps bricks land. This opens step 8,
+  the AI layer. Next: the endpoint is unauthenticated, so the identity brick and the
+  governance layer (auth, audit, guardrails) go in front of it. Config in
+  manifests/agents/.
 
 ## Next session
 

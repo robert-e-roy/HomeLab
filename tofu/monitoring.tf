@@ -69,5 +69,20 @@ resource "helm_release" "kube_prometheus_stack" {
         "kubernetes.io/arch" = "amd64"
       }
     }
+    # k3s embeds scheduler, controller-manager, proxy and etcd in the server
+    # process, so these have no separate scrape targets - disable to stop phantom
+    # KubeSchedulerDown / KubeControllerManagerDown / KubeProxyDown alerts.
+    kubeScheduler = {
+      enabled = false
+    }
+    kubeControllerManager = {
+      enabled = false
+    }
+    kubeProxy = {
+      enabled = false
+    }
+    kubeEtcd = {
+      enabled = false
+    }
   })]
 }
