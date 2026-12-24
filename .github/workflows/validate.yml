@@ -1,0 +1,40 @@
+name: validate
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+jobs:
+  tofu:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tofu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+      - run: tofu fmt -check -recursive
+      - run: tofu init -backend=false
+      - run: tofu validate
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: yamllint
+        run: pipx run yamllint -d relaxed manifests
+      - name: kubeconform
+        run: |
+          curl -sSLo kc.tgz https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz
+          tar xf kc.tgz
+          find manifests -name '*.yaml' -print0 | xargs -0 ./kubeconform -ignore-missing-schemas -summary
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: shellcheck
+        run: |
+          files=$(find . -maxdepth 2 -name '*.sh')
+          if [ -n "$files" ]; then shellcheck -S error $files; else echo "no scripts"; fi
