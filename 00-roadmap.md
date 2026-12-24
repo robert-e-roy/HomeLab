@@ -208,6 +208,26 @@ threat-modeling actually bank into a sellable skill.
   the AI layer. Next: the endpoint is unauthenticated, so the identity brick and the
   governance layer (auth, audit, guardrails) go in front of it. Config in
   manifests/agents/.
+- Secured private RAG over CorpusKit corpora — the capstone; design doc written. An
+  identity-gated Q&A service: passkey login (Keycloak), per-corpus access by group, a
+  RAG agent retrieving from pgvector on CloudNativePG and answering via the free.local
+  Ollama, with the CorpusKit invisibility boundary enforced on what is displayed.
+  Corpora load pre-embedded (all-MiniLM-L6-v2, 384-dim); queries embed via Ollama
+  all-minilm to match. Build and demo on the 25 public-domain corpora at
+  robroy.online/corpuskitreader/catalog; the real payoff is the sensitive corpora that
+  are not public. Fuses the identity, governance, and AI-agent bricks into one system.
+  Full design doc: https://claude.ai/artifact/QYvM8czfV8qHWrcmP2UHDn
+- PR workflow + CI validation gate (added 2026-12-24) - the delivery discipline,
+  buildable today and good practice to adopt before GitOps. Every change goes on a
+  branch and into main through a pull request that closes its issue (Closes #N moves
+  the board card); main is branch-protected so a PR plus green checks are required to
+  merge, with self-merge fine for a solo repo. CI in .github/workflows/validate.yml
+  runs tofu fmt and validate, yamllint and kubeconform over manifests/, and shellcheck
+  over the scripts - turning never apply unvalidated into an enforced gate that catches
+  CRD field-name and yaml errors on the branch before they reach the cluster. Underpins
+  GitOps (step 3) and the patching/canary gate: once Argo or Flux deploys from main, the
+  PR plus CI is what stops a bad commit from auto-deploying. Portfolio value: a clean
+  branch-PR-checks-merge history is the visible proof of platform discipline.
 
 ## Next session
 
