@@ -1,0 +1,90 @@
+# alert-summarizer - a CronJob agent: reads Prometheus firing alerts and asks the
+# local model for a short SRE digest. The cluster watching itself through local inference.
+# Confirm the Prometheus service name first: kubectl -n monitoring get svc  (set PROM_URL if it differs).
+# Apply: kubectl apply -f manifests/agents/alert-summarizer.yaml
+# Run now (do not wait for the schedule): kubectl -n ai create job --from=cronjob/alert-summarizer alert-run-1
+# Read it: kubectl -n ai logs job/alert-run-1
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-summarizer-code
+  namespace: ai
+data:
+  summarize.py: |
+    import json, os, urllib.request
+
+    OLLAMA = os.environ.get("OLLAMA_URL", "http://ollama.ai:11434")
+    MODEL = os.environ.get("MODEL", "qwen3:1.7b")
+    PROM = os.environ.get("PROM_URL", "http://kube-prometheus-stack-prometheus.monitoring:9090")
+
+    def get(url):
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return json.loads(r.read())
+
+    try:
+        data = get(PROM + "/api/v1/alerts")
+        alerts = data.get("data", {}).get("alerts", [])
+    except Exception as e:
+        print("could not reach Prometheus at", PROM, "-", e)
+        raise SystemExit(0)
+
+    firing = [a for a in alerts if a.get("state") == "firing"]
+    if not firing:
+        print("No firing alerts. Cluster looks quiet.")
+        raise SystemExit(0)
+
+    lines = []
+    for a in firing:
+        lab = a.get("labels", {})
+        ann = a.get("annotations", {})
+        lines.append("- " + lab.get("alertname", "unknown") + " severity=" + lab.get("severity", "unknown") + " " + ann.get("summary", ""))
+
+    prompt = "You are an SRE assistant. In 3 sentences, summarize these firing Kubernetes alerts, name the most urgent, and suggest one next step.\n\n" + "\n".join(lines)
+    body = json.dumps({"model": MODEL, "prompt": prompt, "stream": False}).encode()
+    req = urllib.request.Request(OLLAMA + "/api/generate", data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        print(json.loads(r.read())["response"])
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: alert-summarizer
+  namespace: ai
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: OnFailure
+          nodeSelector:
+            kubernetes.io/hostname: giga
+          containers:
+            - name: summarizer
+              image: python:3.12-slim
+              command: ["python", "/app/summarize.py"]
+              env:
+                - name: OLLAMA_URL
+                  value: "http://ollama.ai:11434"
+                - name: MODEL
+                  value: "qwen3:1.7b"
+                - name: PROM_URL
+                  value: "http://kube-prometheus-stack-prometheus.monitoring:9090"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: code
+                  mountPath: /app
+          volumes:
+            - name: code
+              configMap:
+                name: alert-summarizer-code

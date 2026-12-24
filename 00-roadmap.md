@@ -179,6 +179,26 @@ threat-modeling actually bank into a sellable skill.
     alerts); only on pass does the rollout continue, otherwise it stops and alerts.
     Apps land in a staging namespace and must pass health checks before promotion;
     GitOps revert is the rollback.
+- Progressive delivery (canary) — the validation mechanism the patching gate relies
+  on, and buildable today. Traefik can weight-split traffic between two services, so a
+  patched WordPress goes in behind the old one at 90/10, then widens 10 -> 25 -> 100
+  while error rate and latency are watched, with an instant swing back if anything
+  degrades. The automated form uses Argo Rollouts or Flagger, which read the Prometheus
+  metrics and roll back on their own. Traffic mirroring is the cousin: copy live
+  requests to the new version and discard its responses, testing it on real load with
+  no user impact. Why it matters: a security patch is still a change, and changes cause
+  outages (the CrowdStrike lesson) — this is how you ship the fix without taking the
+  site down. Pairs directly with the patching brick above.
+- Identity brick (single sign-on with passkeys) — the identity-as-perimeter layer,
+  and the ground the governance bricks stand on. Stand up an OIDC provider (Keycloak
+  or similar) on the cluster with WebAuthn/passkeys enabled, then put single sign-on
+  in front of the apps already running (Grafana, WordPress, the Traefik dashboard) so
+  one passkey logs into all of them. Why it matters: most of the year's breaches trace
+  to stolen or reused passwords, and passkeys remove the shared secret entirely —
+  public-key auth, phishing-resistant, nothing worth stealing server-side. This is the
+  "who is allowed to call what" half of the governance layer (auth on the inference
+  endpoint, audit trail, guardrails), made real. Converge on the standard (FIDO2/
+  WebAuthn, OAuth/OIDC); keep the implementation yours.
 
 ## Next session
 
