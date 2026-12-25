@@ -87,10 +87,19 @@ GitOps owns the apps. Never both on the same object.
 ## Phase 6 — Inference endpoint
 
 1. Run the model on the Mac (Ollama or an MLX server), exposed on the network.
-2. Define a Kubernetes Service with a static endpoint pointing at the Mac.
-3. Point one Python agent (the mail filter or ideascan) at that in-cluster address.
+2. Make it survive a reboot. The models live in a disk image on an external drive, so
+   the image has to mount before Ollama starts. Install the login agent that does both:
 
-Verify: a pod reaches the model through the service name.
+       cp scripts/com.robroy.ollamastorage.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.robroy.ollamastorage.plist
+
+3. Define a Kubernetes Service with a static endpoint pointing at the Mac.
+4. Point one Python agent (the mail filter or ideascan) at that in-cluster address.
+
+Verify: a pod reaches the model through the service name. Then reboot the Mac, log in,
+and check that /tmp/ollamastorage.out ends in an ok line and that this answers:
+
+    curl -s http://192.168.12.13:11434/api/version
 
 ## Phase 7 — Stateful: staging WordPress
 
