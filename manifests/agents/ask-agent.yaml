@@ -20,7 +20,7 @@ data:
     FORM = "<!doctype html><title>ask-agent</title><h2>ask-agent</h2><p>model: {model}</p><form method=post action=/ask><textarea name=prompt rows=4 cols=70></textarea><br><button>Ask</button></form>"
 
     def ask(prompt):
-        body = json.dumps({"model": MODEL, "prompt": prompt, "stream": False}).encode()
+        body = json.dumps({"model": MODEL, "prompt": prompt, "stream": False, "think": False}).encode()
         req = urllib.request.Request(OLLAMA + "/api/generate", data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
             return json.loads(r.read())["response"]
