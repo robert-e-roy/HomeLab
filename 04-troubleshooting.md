@@ -395,3 +395,21 @@ non-printable characters, so pipe straight to the clipboard rather than retyping
 
    kubectl -n monitoring get secret kube-prometheus-stack-grafana \
      -o jsonpath="{.data.admin-password}" | base64 -D | pbcopy
+
+## Ollama down after a reboot of free (2026-12-25)
+
+Symptom: port 11434 refused connections after a reboot, and ask-agent had no model
+behind it. Nothing alerted: alert-summarizer still showed Completed, because it exits
+before calling the model when no alerts are firing.
+
+Cause: the models live in AIStorage.sparsebundle on the external Extreme drive, and the
+image was not mounted. Ollama's login item ran against a dangling ~/.ollama symlink and
+did not stay up. A LaunchDaemon meant to mount it (com.local.mount-aistorage) ran but
+logged "Operation not permitted": under launchd, macOS 27 refuses `diskutil image attach`
+access to an image on an external drive, though the same command works in a terminal.
+
+Fix: scripts/ollama-storage.sh, a login agent that mounts the image with `hdiutil attach`
+(deprecated, but allowed under launchd) and then starts Ollama. A login agent is enough
+because FileVault is on: nothing gets past boot until the password is typed, and that
+also logs in. Lesson: test launchd jobs under launchd, not from a terminal; privacy
+permissions differ.

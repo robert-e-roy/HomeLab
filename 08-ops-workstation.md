@@ -44,13 +44,17 @@ Cloud:
 ## Inference and AI toolchain (the inference-host role)
 
 - Ollama — the menu-bar app (not brew), network-exposed via its setting so it binds
-  0.0.0.0:11434 and survives reboot. Serves the local open model that the cluster
+  0.0.0.0:11434. Coming back after a reboot is handled by ollama-storage (see "Config
+  and state on free"), not by Ollama's own login item. Serves the local open model that
+  the cluster
   reaches through the ollama.ai service (tofu/ollama.tf). The brew ollama formula was
   removed to avoid a port 11434 conflict; the app provides the CLI at
   /usr/local/bin/ollama. In-cluster callers use http://ollama.ai:11434, callers on the
   Mac or the LAN use http://192.168.12.13:11434.
 - Ollama model storage lives on the external volume at
-  /Volumes/AIStorage/ollama/models, reached through the ~/.ollama symlink
+  /Volumes/AIStorage/ollama/models. That volume is a disk image,
+  /Volumes/Extreme/AIStorage.sparsebundle, on the external Extreme drive; macOS mounts
+  the drive by itself but not the image. It is reached through the ~/.ollama symlink
   (~/.ollama -> /Volumes/AIStorage/ollama). The app Settings -> Model location
   MUST point at the models subdir, not its parent. If it points at ~/.ollama
   (or /Volumes/AIStorage/ollama), the server looks for manifests/ and blobs/ one
@@ -108,6 +112,12 @@ skew window, so fine; bump when convenient.
   kubectl, OpenTofu and Helm all authenticate through.
 - node-watch: the cluster node-down alerter runs here under launchd
   (scripts/node-watch.sh, scripts/k8-notify.sh, com.robroy.k8nodewatch.plist).
+- ollama-storage: at login, mounts the AIStorage image and then starts Ollama, in that
+  order, and notifies if either fails (scripts/ollama-storage.sh,
+  com.robroy.ollamastorage.plist, copied to ~/Library/LaunchAgents). It also remounts
+  the image if it is ever unmounted. Quitting Ollama by hand sticks until the next
+  reboot. Log: /tmp/ollamastorage.out and .err. Install:
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.robroy.ollamastorage.plist`
 - Lab vault: keychain-backed secrets and host references (notify_mac_host,
   OLLAMA_API_BASE, and so on).
 - Python: the mypthonenv virtualenv for the Python tooling and agents.
