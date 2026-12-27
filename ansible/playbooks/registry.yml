@@ -1,0 +1,76 @@
+# Node trust for the private registry: every k3s node must trust the registry CA
+# and send the pull credentials, or the cluster cannot pull from it.
+# Provide the password at run time (not stored) and place the CA first:
+#   cp /path/to/tls.crt ansible/playbooks/files/registry-ca.crt
+#   cd ansible && ansible-playbook playbooks/registry.yml
+# registries.yaml docs: https://docs.k3s.io/installation/private-registry
+- name: Trust the private registry on all k3s nodes
+  hosts: k3s
+  become: true
+  vars:
+    registry_host: registry.homelab.local
+    registry_vip: 192.168.12.92
+    registry_user: robroy
+  vars_prompt:
+    - name: registry_password
+      prompt: Registry password for user robroy
+      private: true
+
+  tasks:
+    - name: Ensure the k3s config dir exists
+      file:
+        path: /etc/rancher/k3s
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the registry CA
+      copy:
+        src: files/registry-ca.crt
+        dest: /etc/rancher/k3s/registry-ca.crt
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Resolve the registry hostname to the VIP
+      lineinfile:
+        path: /etc/hosts
+        regexp: "{{ registry_host }}$"
+        line: "{{ registry_vip }} {{ registry_host }}"
+        state: present
+
+    - name: Write registries.yaml (trust CA, send credentials)
+      copy:
+        dest: /etc/rancher/k3s/registries.yaml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          mirrors:
+            "{{ registry_host }}:5000":
+              endpoint:
+                - "https://{{ registry_host }}:5000"
+          configs:
+            "{{ registry_host }}:5000":
+              auth:
+                username: "{{ registry_user }}"
+                password: "{{ registry_password }}"
+              tls:
+                ca_file: /etc/rancher/k3s/registry-ca.crt
+      notify:
+        - restart k3s server
+        - restart k3s agent
+
+  handlers:
+    - name: restart k3s server
+      systemd:
+        name: k3s
+        state: restarted
+      when: inventory_hostname in groups['control_plane']
+
+    - name: restart k3s agent
+      systemd:
+        name: k3s-agent
+        state: restarted
+      when: inventory_hostname in groups['workers']

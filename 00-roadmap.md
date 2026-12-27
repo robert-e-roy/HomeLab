@@ -46,8 +46,13 @@ list, not bolted on at the end.
 1. IaC (OpenTofu) — DONE (2026-12-20). Cluster and the hand-applied manifests codified
    in tofu/, repo under version control. Answered the parked IaC-vs-K8s question:
    codify what is already built, then grow it under version control.
-2. Registry — a private registry or Docker Hub, for a real build, push, deploy loop
-   instead of importing image tarballs. Multi-arch via buildx.
+2. Registry — DONE (2026-12-27). Self-hosted registry:2 in-cluster on the MetalLB VIP
+   192.168.12.92:5000 as registry.homelab.local, TLS (self-signed CA) + htpasswd auth,
+   blobs on an nfs-client PVC. Nodes trust it via /etc/rancher/k3s/registries.yaml
+   written by ansible/playbooks/registry.yml. Proven end to end: pushed from the Mac
+   over TLS + auth and pulled on an arm64 node. Secrets (TLS cert, htpasswd) created out
+   of band, never in git. Config: manifests/registry/registry.yaml. Next: buildx multi-
+   arch images and rebake the agents off ConfigMaps once GitOps lands.
 3. GitOps (Argo CD or Flux) — deploy from the HomeLab Git repo. The single clearest
    signal that a cluster is run as a real platform.
 4. Storage (Synology NFS and iSCSI) — DONE. NFS dynamic provisioning (2026-12-20):
@@ -240,11 +245,10 @@ threat-modeling actually bank into a sellable skill.
 
 ## Next session
 
-Registry (step 2) then GitOps (step 3): a private registry or Docker Hub for a real
-build-push-deploy loop (multi-arch via buildx), then Argo CD or Flux deploying from the
-repo - which also lets the AI agents move from ConfigMap-mounted code to signed images.
-After that the identity brick (Keycloak OIDC + passkeys) unblocks the governance layer
-and the secured-RAG capstone. Minor tidy still open: fold the imperative apache-content
-ConfigMap into tofu so the page content is version-controlled too, and delete the bare
-synology-iscsi-storage class the driver script created (the real one is tofu-managed,
-see 09).
+GitOps (step 3): Argo CD or Flux deploying from the repo - the clearest platform signal,
+and what lets the AI agents move from ConfigMap-mounted code to signed images built in CI
+and pulled from the new registry. After that the identity brick (Keycloak OIDC + passkeys)
+unblocks the governance layer and the secured-RAG capstone. Minor tidy still open: fold
+the imperative apache-content ConfigMap into tofu so the page content is version-controlled
+too, and delete the bare synology-iscsi-storage class the driver script created (the real
+one is tofu-managed, see 09).

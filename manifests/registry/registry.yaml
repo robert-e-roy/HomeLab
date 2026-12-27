@@ -1,0 +1,130 @@
+# Private container registry (registry:2) - the build-push-deploy loop.
+# Reachable on the MetalLB VIP 192.168.12.92:5000 as registry.homelab.local, TLS + htpasswd.
+#
+# TWO secrets are created OUT OF BAND (never in git). Do this before applying:
+#   kubectl create namespace registry
+#   # self-signed cert, SAN = hostname AND the VIP:
+#   openssl req -x509 -newkey rsa:4096 -nodes -days 825 \
+#     -keyout tls.key -out tls.crt \
+#     -subj "/CN=registry.homelab.local" \
+#     -addext "subjectAltName=DNS:registry.homelab.local,IP:192.168.12.92"
+#   kubectl -n registry create secret tls registry-tls --cert=tls.crt --key=tls.key
+#   # htpasswd (bcrypt). If htpasswd is missing, use the httpd image as shown:
+#   docker run --rm httpd:2 htpasswd -Bbn robroy "<CHOOSE_A_PASSWORD>" > htpasswd
+#   kubectl -n registry create secret generic registry-auth --from-file=htpasswd
+# Keep tls.crt - it doubles as the CA for node and workstation trust (self-signed).
+#   cp tls.crt ansible/playbooks/files/registry-ca.crt   (gitignored)
+#
+# Then: kubectl apply -f manifests/registry/registry.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: registry
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: registry-data
+  namespace: registry
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: registry
+  labels:
+    app: registry
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: registry
+          image: registry:2.8.3
+          ports:
+            - containerPort: 5000
+          env:
+            - name: REGISTRY_HTTP_ADDR
+              value: "0.0.0.0:5000"
+            - name: REGISTRY_HTTP_TLS_CERTIFICATE
+              value: /certs/tls.crt
+            - name: REGISTRY_HTTP_TLS_KEY
+              value: /certs/tls.key
+            - name: REGISTRY_AUTH
+              value: htpasswd
+            - name: REGISTRY_AUTH_HTPASSWD_REALM
+              value: "Registry"
+            - name: REGISTRY_AUTH_HTPASSWD_PATH
+              value: /auth/htpasswd
+            - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
+              value: /var/lib/registry
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: auth
+              mountPath: /auth
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/registry
+          readinessProbe:
+            tcpSocket:
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: certs
+          secret:
+            secretName: registry-tls
+        - name: auth
+          secret:
+            secretName: registry-auth
+        - name: data
+          persistentVolumeClaim:
+            claimName: registry-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: registry
+  labels:
+    app: registry
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: "192.168.12.92"
+spec:
+  type: LoadBalancer
+  selector:
+    app: registry
+  ports:
+    - name: https
+      port: 5000
+      targetPort: 5000

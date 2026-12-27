@@ -15,3 +15,9 @@ node-token*
 *.pem
 *.key
 .env
+
+# Registry brick - secret material, never commit
+tls.crt
+tls.key
+htpasswd
+ansible/playbooks/files/registry-ca.crt
