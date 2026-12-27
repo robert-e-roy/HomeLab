@@ -1,10 +1,26 @@
-# CloudNativePG cluster "pg" - PHASE 1: single instance on the synology-iscsi block tier.
+# CloudNativePG cluster "pg" - PHASE 2: primary + one streaming replica, HA pair.
 # Prereq: the operator must be running (tofu/cloudnativepg.tf -> tofu apply).
-# Pinned to giga (amd64); the 1GB Pis cannot run Postgres.
+# Shape: 2 instances spread across giga (amd64, 16G) and piusb (Pi 5, arm64, 8G).
+#   - required pod anti-affinity forces the replica onto a DIFFERENT node than the
+#     primary, so a node loss cannot take both; the operator promotes the replica.
+#   - nodeAffinity limits placement to giga and piusb only. The 1G Pi 3B workers
+#     (pirate, pinode) are too small for Postgres and are excluded. CloudNativePG
+#     operand images are multi-arch (amd64 + arm64), so the arm64 Pi 5 runs it fine.
+#   - piusb already has open-iscsi (from the Galera brick), so its block PVC mounts.
+#   - podAntiAffinityType required means if piusb is down the replica stays Pending
+#     until it returns - expected for a two-node HA pair.
 # The operator auto-creates:
-#   service pg-rw (read-write), pg-ro, pg-r
+#   service pg-rw (primary, read-write), pg-ro (replicas, read-only), pg-r (any)
 #   secret  pg-app (app user/password/host/port/dbname/uri) and pg-superuser
-# Replication is PHASE 2: raise spec.instances to 2+ (see 00-roadmap.md).
+# Validate:
+#   kubectl -n databases get cluster pg -w                 # until 2/2 instances, healthy
+#   kubectl -n databases get pods -o wide                  # one pod on giga, one on piusb
+#   kubectl -n databases get cluster pg -o jsonpath='{.status.currentPrimary}{"\n"}'
+#   Failover test - delete the primary pod and watch the replica get promoted:
+#   kubectl -n databases delete pod <currentPrimary>
+#   kubectl -n databases get cluster pg -w                 # currentPrimary flips, 2/2 restored
+# Follow-up (not in this phase): enable the PodMonitor for Prometheus once the
+# release-label selector is wired (mirror the Galera serviceMonitor approach).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -16,13 +32,33 @@ metadata:
   name: pg
   namespace: databases
 spec:
-  instances: 1
-  affinity:
-    nodeSelector:
-      kubernetes.io/arch: amd64
+  instances: 2
   storage:
     storageClass: synology-iscsi
     size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+      max_connections: "50"
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - giga
+                  - piusb
   bootstrap:
     initdb:
       database: app

@@ -115,10 +115,19 @@ threat-modeling actually bank into a sellable skill.
   v1.3.1 driver after the community democratic-csi driver proved unable to create iSCSI
   targets on DSM 7.4; full driver choice, install and gotchas in 09. Unblocks
   CloudNativePG.
-- Replicated database: Postgres primary + replica via the CloudNativePG operator.
-  Exercises StatefulSets, PVCs, and automated failover/promotion, and completes the
-  ecommerce reference architecture (the read-replica rung of the scaling ladder in
-  06-enterprise-workloads.md).
+- Replicated database (CloudNativePG) - DONE (2026-12-27). Postgres primary + one
+  streaming replica via the CloudNativePG operator (chart 0.30.0, appVersion 1.31.0).
+  CloudNativePG manages the instance pods and PVCs directly - it does NOT use
+  StatefulSets. Shape: 2 instances spread across giga (amd64, 16G) and piusb (Pi 5,
+  arm64, 8G) by required pod anti-affinity so the replica cannot stack on the primary;
+  the 1G Pi 3Bs are excluded (too small), and CloudNativePG operand images are multi-
+  arch so the arm64 Pi 5 runs it fine. PVCs on synology-iscsi; piusb reused its open-
+  iscsi from the Galera brick. Validated: deleting the primary (pg-1 on giga) made the
+  operator promote the replica (pg-2 on piusb) to primary within seconds, then rebuild
+  pg-1 as the new replica and return to 2/2 healthy. Completes the read-replica rung of
+  the ecommerce reference architecture (06-enterprise-workloads.md). First brick shipped
+  through the PR + CI gate. Config: tofu/cloudnativepg.tf (operator) + manifests/pg-
+  cluster.yaml (Cluster CR); psql client in manifests/pg-client.yaml.
 - Redis (config ready, not deployed): manifests/redis/redis.yaml — a DaemonSet
   running one independent redis per node, validated multi-arch on giga (amd64) and all
   three Pis (arm64), then torn down. Kept as a reusable base. For real shared use, swap
@@ -231,10 +240,11 @@ threat-modeling actually bank into a sellable skill.
 
 ## Next session
 
-CloudNativePG (the database brick): Postgres primary + replica via the operator, PVCs
-on the new synology-iscsi block tier — StatefulSets, automated failover and promotion,
-and the read-replica rung of the ecommerce reference architecture (see 06). Registry
-(step 2) and GitOps (step 3) stay queued after it. Minor tidy still open: fold the
-imperative apache-content ConfigMap into tofu so the page content is version-controlled
-too, and delete the bare synology-iscsi-storage class the driver script created (the
-real one is tofu-managed, see 09).
+Registry (step 2) then GitOps (step 3): a private registry or Docker Hub for a real
+build-push-deploy loop (multi-arch via buildx), then Argo CD or Flux deploying from the
+repo - which also lets the AI agents move from ConfigMap-mounted code to signed images.
+After that the identity brick (Keycloak OIDC + passkeys) unblocks the governance layer
+and the secured-RAG capstone. Minor tidy still open: fold the imperative apache-content
+ConfigMap into tofu so the page content is version-controlled too, and delete the bare
+synology-iscsi-storage class the driver script created (the real one is tofu-managed,
+see 09).
