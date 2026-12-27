@@ -1,0 +1,97 @@
+# Adminer - lightweight web DB console for the databases namespace. One GUI for
+# both engines here: CloudNativePG Postgres (pg) and MariaDB Galera.
+#
+# Access (secure, no ingress): port-forward to your workstation, then browse local:
+#   kubectl -n databases port-forward svc/adminer 8080:8080
+#   open http://localhost:8080
+#
+# Login form:
+#   Postgres  -> System: PostgreSQL  Server: pg-rw.databases.svc.cluster.local
+#                (pg-rw follows failover; use pg-ro for read-only)
+#                Database: app
+#   MariaDB   -> System: MySQL       Server: mariadb-galera-primary.databases.svc.cluster.local
+#
+# Credentials (never in git - read from the operator-generated secrets):
+#   pg app user:   kubectl -n databases get secret pg-app -o jsonpath='{.data.username}' | base64 -d; echo
+#                  kubectl -n databases get secret pg-app -o jsonpath='{.data.password}' | base64 -d; echo
+#   pg superuser:  kubectl -n databases get secret pg-superuser -o jsonpath='{.data.username}' | base64 -d; echo
+#                  (full admin; user postgres)
+#
+# SECURITY: the Ingress at the bottom is intentionally left commented out. An
+# unauthenticated database console must not be exposed on the LAN. Enable it ONLY
+# once it sits behind the identity brick (SSO) or Traefik auth. Until then,
+# port-forward keeps it reachable from your machine alone.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adminer
+  namespace: databases
+  labels:
+    app: adminer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: adminer
+  template:
+    metadata:
+      labels:
+        app: adminer
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: adminer
+          image: adminer:5
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ADMINER_DEFAULT_SERVER
+              value: pg-rw.databases.svc.cluster.local
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adminer
+  namespace: databases
+  labels:
+    app: adminer
+spec:
+  type: ClusterIP
+  selector:
+    app: adminer
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+# Enable ONLY behind SSO / Traefik auth (see header). Uncomment to expose:
+# ---
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: adminer
+#   namespace: databases
+# spec:
+#   ingressClassName: traefik
+#   rules:
+#     - host: adminer.homelab.local
+#       http:
+#         paths:
+#           - path: /
+#             pathType: Prefix
+#             backend:
+#               service:
+#                 name: adminer
+#                 port:
+#                   number: 8080
